@@ -5,7 +5,12 @@ import type { TemplateFolder } from "@/features/playground/libs/path-to-json";
 import { transformToWebContainerFormat } from "../hooks/transformer";
 import { CheckCircle, Loader2, XCircle } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
-import TerminalComponent from "./terminal";
+import dynamic from "next/dynamic";
+
+const TerminalComponent = dynamic(() => import("./terminal"), {
+  ssr: false,
+  loading: () => <div className="h-full w-full bg-zinc-900 animate-pulse rounded-lg" />
+});
 import { WebContainer } from "@webcontainer/api";
 
 interface WebContainerPreviewProps {
@@ -15,7 +20,8 @@ interface WebContainerPreviewProps {
   error: string | null;
   instance: WebContainer | null;
   writeFileSync: (path: string, content: string) => Promise<void>;
-  forceResetup?: boolean; // Optional prop to force re-setup
+  forceResetup?: boolean;
+  onErrorDetected?: (errorText: string | null) => void; // ✨ Bubble errors up
 }
 
 const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
@@ -26,8 +32,10 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   serverUrl,
   writeFileSync,
   forceResetup = false,
+  onErrorDetected,  // ✨ Callback to parent
 }) => {
   const [previewUrl, setPreviewUrl] = useState<string>("");
+  const errorBufferRef = useRef<string>("");  // ✨ Accumulate terminal error lines
   const [loadingState, setLoadingState] = useState({
     transforming: false,
     mounting: false,
@@ -205,6 +213,17 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
             write(data) {
               if (terminalRef.current?.writeToTerminal) {
                 terminalRef.current.writeToTerminal(data);
+              }
+              // ✨ Detect errors in output
+              const errorPatterns = /error|failed|cannot find|syntaxerror|referenceerror|typeerror|enoent/i;
+              if (errorPatterns.test(data)) {
+                errorBufferRef.current += data;
+                // Debounce: report after 500ms of no new errors
+                if ((errorBufferRef as any)._timeout) clearTimeout((errorBufferRef as any)._timeout);
+                (errorBufferRef as any)._timeout = setTimeout(() => {
+                  if (onErrorDetected) onErrorDetected(errorBufferRef.current.slice(-1000));
+                  errorBufferRef.current = "";
+                }, 500);
               }
             },
           })

@@ -53,7 +53,122 @@ export const getEditorLanguage = (fileExtension: string): string => {
 };
 
 export const configureMonaco = (monaco: Monaco) => {
-  // Define a beautiful modern dark theme
+  // ── 1. DRACULA THEME ───────────────────────────────────────────────────────
+  monaco.editor.defineTheme("dracula", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "6272a4", fontStyle: "italic" },
+      { token: "keyword", foreground: "ff79c6" },
+      { token: "string", foreground: "f1fa8c" },
+      { token: "number", foreground: "bd93f9" },
+      { token: "entity.name.function", foreground: "50fa7b" },
+      { token: "variable", foreground: "f8f8f2" },
+      { token: "type", foreground: "8be9fd" },
+    ],
+    colors: {
+      "editor.background": "#282a36",
+      "editor.foreground": "#f8f8f2",
+      "editorLineNumber.foreground": "#6272a4",
+      "editorLineNumber.activeForeground": "#ff79c6",
+      "editor.lineHighlightBackground": "#44475a33",
+      "editor.selectionBackground": "#44475a",
+    },
+  });
+
+  // ── 2. TOKYO NIGHT THEME ───────────────────────────────────────────────────
+  monaco.editor.defineTheme("tokyo-night", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "565f89", fontStyle: "italic" },
+      { token: "keyword", foreground: "bb9af7" },
+      { token: "string", foreground: "9ece6a" },
+      { token: "number", foreground: "ff9e64" },
+      { token: "entity.name.function", foreground: "7aa2f7" },
+      { token: "variable", foreground: "a9b1d6" },
+      { token: "type", foreground: "2ac3de" },
+    ],
+    colors: {
+      "editor.background": "#1a1b26",
+      "editor.foreground": "#a9b1d6",
+      "editorLineNumber.foreground": "#3b4261",
+      "editorLineNumber.activeForeground": "#7aa2f7",
+      "editor.lineHighlightBackground": "#292e4233",
+      "editor.selectionBackground": "#364a82",
+    },
+  });
+
+  // ── 3. NORD THEME ──────────────────────────────────────────────────────────
+  monaco.editor.defineTheme("nord", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "4c566a", fontStyle: "italic" },
+      { token: "keyword", foreground: "81a1c1" },
+      { token: "string", foreground: "a3be8c" },
+      { token: "number", foreground: "b48ead" },
+      { token: "entity.name.function", foreground: "88c0d0" },
+      { token: "variable", foreground: "d8dee9" },
+      { token: "type", foreground: "8fbcbb" },
+    ],
+    colors: {
+      "editor.background": "#2e3440",
+      "editor.foreground": "#d8dee9",
+      "editorLineNumber.foreground": "#4c566a",
+      "editorLineNumber.activeForeground": "#88c0d0",
+      "editor.lineHighlightBackground": "#3b425233",
+      "editor.selectionBackground": "#434c5e",
+    },
+  });
+
+  // ── 4. SOLARIZED DARK THEME ────────────────────────────────────────────────
+  monaco.editor.defineTheme("solarized-dark", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "586e75", fontStyle: "italic" },
+      { token: "keyword", foreground: "859900" },
+      { token: "string", foreground: "2aa198" },
+      { token: "number", foreground: "d33682" },
+      { token: "entity.name.function", foreground: "268bd2" },
+      { token: "variable", foreground: "839496" },
+      { token: "type", foreground: "b58900" },
+    ],
+    colors: {
+      "editor.background": "#002b36",
+      "editor.foreground": "#839496",
+      "editorLineNumber.foreground": "#586e75",
+      "editorLineNumber.activeForeground": "#268bd2",
+      "editor.lineHighlightBackground": "#073642",
+      "editor.selectionBackground": "#073642",
+    },
+  });
+
+  // ── 5. MONOKAI THEME ───────────────────────────────────────────────────────
+  monaco.editor.defineTheme("monokai", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "75715e", fontStyle: "italic" },
+      { token: "keyword", foreground: "f92672" },
+      { token: "string", foreground: "e6db74" },
+      { token: "number", foreground: "ae81ff" },
+      { token: "entity.name.function", foreground: "a6e22e" },
+      { token: "variable", foreground: "f8f8f2" },
+      { token: "type", foreground: "66d9ef" },
+    ],
+    colors: {
+      "editor.background": "#272822",
+      "editor.foreground": "#f8f8f2",
+      "editorLineNumber.foreground": "#75715e",
+      "editorLineNumber.activeForeground": "#a6e22e",
+      "editor.lineHighlightBackground": "#3e3d32",
+      "editor.selectionBackground": "#49483e",
+    },
+  });
+
+  // Define a beautiful modern dark theme (original fallback)
   monaco.editor.defineTheme("modern-dark", {
     base: "vs-dark",
     inherit: true,

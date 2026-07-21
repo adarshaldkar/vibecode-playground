@@ -5,7 +5,8 @@
  */
 
 export const publicRoutes: string[] = [
-   
+    "/",
+    "/api/chat"
 ]
 
 /**

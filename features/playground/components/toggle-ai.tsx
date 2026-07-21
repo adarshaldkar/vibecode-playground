@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -50,29 +50,39 @@ interface ToggleAIProps {
 const ToggleAI: React.FC<ToggleAIProps> = ({
   isEnabled,
   onToggle,
-
   suggestionLoading,
   loadingProgress = 0,
   activeFeature,
+  activeFileName,
+  activeFileContent,
+  activeFileLanguage = "TypeScript",
+  cursorPosition = { line: 1, column: 1 },
 }) => {
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [initialPrompt, setInitialPrompt] = useState<string | null>(null);
+
+  // ✨ Listen for right-click context menu "Explain with AI" events
+  useEffect(() => {
+    const handleExplain = (e: Event) => {
+      const selectedCode = (e as CustomEvent).detail?.code;
+      if (selectedCode) {
+        setInitialPrompt(`Explain this code block:\n\n\`\`\`\n${selectedCode}\n\`\`\``);
+        setIsChatOpen(true);
+      }
+    };
+    window.addEventListener("ai-explain-code", handleExplain);
+    return () => window.removeEventListener("ai-explain-code", handleExplain);
+  }, []);
 
   // Dummy handler for code insertion from AI chat panel
   const handleInsertCode = (code: string, fileName?: string, position?: { line: number; column: number }) => {
-    // TODO: Implement actual code insertion logic
-    // For now, just log the code and info
     console.log("Insert code:", { code, fileName, position });
-    // You can add your integration with the editor here
   };
 
   // Dummy handler for running code from AI chat panel
   const handleRunCode = (code: string, language: string) => {
     console.log("Run code:", { code, language });
   };
-
-  // Dummy activeFile and cursorPosition for demonstration
-  const activeFile = { name: "example.ts", content: "// file content" };
-  const cursorPosition = { line: 1, column: 1 };
 
   return (
     <>
@@ -194,13 +204,18 @@ const ToggleAI: React.FC<ToggleAIProps> = ({
 
       <AIChatSidePanel
         isOpen={isChatOpen}
-        onClose={() => setIsChatOpen(false)}
+        onClose={() => {
+          setIsChatOpen(false);
+          setInitialPrompt(null);
+        }}
         onInsertCode={handleInsertCode}
         onRunCode={handleRunCode}
-        activeFileName={activeFile?.name}
-        activeFileContent={activeFile?.content}
-        activeFileLanguage="TypeScript" // Assuming TypeScript as the language
+        activeFileName={activeFileName}
+        activeFileContent={activeFileContent}
+        activeFileLanguage={activeFileLanguage}
         cursorPosition={cursorPosition}
+        // @ts-ignore
+        initialPrompt={initialPrompt}
         theme="dark"
       />
     </>

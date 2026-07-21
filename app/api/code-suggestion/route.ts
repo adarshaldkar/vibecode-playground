@@ -37,8 +37,8 @@ export async function POST(request: NextRequest) {
     // Build AI prompt
     const prompt = buildPrompt(context, suggestionType)
 
-    // Call AI service (replace with your AI service)
-    const suggestion = await generateSuggestion(prompt)
+    // Call Gemini Flash for fast, accurate code suggestions
+    const suggestion = await generateSuggestionWithGemini(prompt)
 
     return NextResponse.json({
       suggestion,
@@ -48,11 +48,69 @@ export async function POST(request: NextRequest) {
         framework: context.framework,
         position: context.cursorPosition,
         generatedAt: new Date().toISOString(),
+        model: "gemini-2.0-flash",
       },
     })
   } catch (error: any) {
-    console.error("Context analysis error:", error)
+    console.error("Code suggestion error:", error)
     return NextResponse.json({ error: "Internal server error", message: error.message }, { status: 500 })
+  }
+}
+
+/**
+ * Generate suggestion using Gemini Flash — fast, free, and already set up
+ */
+async function generateSuggestionWithGemini(prompt: string): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) {
+    console.error("GEMINI_API_KEY not set — cannot generate AI suggestion")
+    return "// AI suggestion unavailable: missing GEMINI_API_KEY"
+  }
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,      // Low temp for deterministic code
+            maxOutputTokens: 400,  // Keep suggestions concise
+            topP: 0.8,
+          },
+          safetySettings: [
+            { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+            { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+          ],
+        }),
+      }
+    )
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      console.error("Gemini API error:", errorText)
+      return "// AI suggestion temporarily unavailable"
+    }
+
+    const data = await response.json()
+    const rawSuggestion = data?.candidates?.[0]?.content?.parts?.[0]?.text || ""
+
+    // Strip markdown code fences if present
+    let suggestion = rawSuggestion
+    if (suggestion.includes("```")) {
+      const codeMatch = suggestion.match(/```[\w]*\n?([\s\S]*?)```/)
+      suggestion = codeMatch ? codeMatch[1].trim() : suggestion
+    }
+
+    // Remove cursor markers if present
+    suggestion = suggestion.replace(/\|CURSOR\|/g, "").trim()
+
+    return suggestion
+  } catch (error) {
+    console.error("Gemini suggestion error:", error)
+    return "// AI suggestion unavailable"
   }
 }
 
@@ -96,75 +154,41 @@ function analyzeCodeContext(content: string, line: number, column: number, fileN
 }
 
 /**
- * Build AI prompt based on context
+ * Build AI prompt based on context — optimized for Gemini
  */
 function buildPrompt(context: CodeContext, suggestionType: string): string {
-  return `You are an expert code completion assistant. Generate a ${suggestionType} suggestion.
+  return `You are an expert ${context.language} code completion assistant. Complete the code at the cursor position.
 
 Language: ${context.language}
 Framework: ${context.framework}
+Suggestion type: ${suggestionType}
 
-Context:
+Code before cursor:
+\`\`\`${context.language.toLowerCase()}
 ${context.beforeContext}
-${context.currentLine.substring(0, context.cursorPosition.column)}|CURSOR|${context.currentLine.substring(context.cursorPosition.column)}
-${context.afterContext}
+${context.currentLine.substring(0, context.cursorPosition.column)}
+\`\`\`
 
-Analysis:
-- In Function: ${context.isInFunction}
-- In Class: ${context.isInClass}
-- After Comment: ${context.isAfterComment}
-- Incomplete Patterns: ${context.incompletePatterns.join(", ") || "None"}
+Code after cursor:
+\`\`\`${context.language.toLowerCase()}
+${context.currentLine.substring(context.cursorPosition.column)}
+${context.afterContext}
+\`\`\`
+
+Context analysis:
+- In function: ${context.isInFunction}
+- In class: ${context.isInClass}
+- After comment: ${context.isAfterComment}
+- Incomplete patterns: ${context.incompletePatterns.join(", ") || "None"}
 
 Instructions:
-1. Provide only the code that should be inserted at the cursor
-2. Maintain proper indentation and style
-3. Follow ${context.language} best practices
-4. Make the suggestion contextually appropriate
+1. Output ONLY the code to insert at the cursor — nothing else
+2. No explanations, no markdown, no code fences
+3. Maintain proper indentation and style
+4. Follow ${context.language} best practices
+5. Keep the suggestion short and relevant (1-10 lines max)
 
-Generate suggestion:`
-}
-
-/**
- * Generate suggestion using AI service
- */
-async function generateSuggestion(prompt: string): Promise<string> {
-  try {
-    // Replace this with your actual AI service call
-    const response = await fetch("http://localhost:11434/api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "codellama:latest",
-        prompt,
-        stream: false,
-        options: {
-          temperature: 0.7,
-          max_tokens: 300,
-        },
-      }),
-    })
-
-    if (!response.ok) {
-      throw new Error(`AI service error: ${response.statusText}`)
-    }
-
-    const data = await response.json()
-    let suggestion = data.response
-
-    // Clean up the suggestion
-    if (suggestion.includes("```")) {
-      const codeMatch = suggestion.match(/```[\w]*\n?([\s\S]*?)```/)
-      suggestion = codeMatch ? codeMatch[1].trim() : suggestion
-    }
-
-    // Remove cursor markers if present
-    suggestion = suggestion.replace(/\|CURSOR\|/g, "").trim()
-
-    return suggestion
-  } catch (error) {
-    console.error("AI generation error:", error)
-    return "// AI suggestion unavailable"
-  }
+Code to insert:`
 }
 
 // Helper functions for code analysis
@@ -181,13 +205,15 @@ function detectLanguage(content: string, fileName?: string): string {
       go: "Go",
       rs: "Rust",
       php: "PHP",
+      css: "CSS",
+      html: "HTML",
     }
     if (ext && extMap[ext]) return extMap[ext]
   }
 
   // Content-based detection
   if (content.includes("interface ") || content.includes(": string")) return "TypeScript"
-  if (content.includes("def ") || content.includes("import ")) return "Python"
+  if (content.includes("def ") && content.includes("import ")) return "Python"
   if (content.includes("func ") || content.includes("package ")) return "Go"
 
   return "JavaScript"
@@ -198,6 +224,7 @@ function detectFramework(content: string): string {
   if (content.includes("import Vue") || content.includes("<template>")) return "Vue"
   if (content.includes("@angular/") || content.includes("@Component")) return "Angular"
   if (content.includes("next/") || content.includes("getServerSideProps")) return "Next.js"
+  if (content.includes("express()") || content.includes("app.get(")) return "Express"
 
   return "None"
 }
@@ -205,7 +232,7 @@ function detectFramework(content: string): string {
 function detectInFunction(lines: string[], currentLine: number): boolean {
   for (let i = currentLine - 1; i >= 0; i--) {
     const line = lines[i]
-    if (line?.match(/^\s*(function|def|const\s+\w+\s*=|let\s+\w+\s*=)/)) return true
+    if (line?.match(/^\s*(function|def|const\s+\w+\s*=|let\s+\w+\s*=|async\s+function)/)) return true
     if (line?.match(/^\s*}/)) break
   }
   return false
@@ -236,12 +263,4 @@ function detectIncompletePatterns(line: string, column: number): string[] {
   if (/\.\s*$/.test(beforeCursor)) patterns.push("method-call")
 
   return patterns
-}
-
-function getLastNonEmptyLine(lines: string[], currentLine: number): string {
-  for (let i = currentLine - 1; i >= 0; i--) {
-    const line = lines[i]
-    if (line.trim() !== "") return line
-  }
-  return ""
 }

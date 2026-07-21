@@ -11,26 +11,41 @@ interface UseWebContainerReturn {
   isLoading: boolean;
   error: string | null;
   instance: WebContainer | null;
+  bootTimeMs: number | null;          // ✨ NEW: boot time in ms
   writeFileSync: (path: string, content: string) => Promise<void>;
-  destroy: () => void; // Added destroy function
+  destroy: () => void;
 }
+
+// Singleton promise to ensure WebContainer boots only once
+let webContainerPromise: Promise<WebContainer> | null = null;
 
 export const useWebContainer = ({ templateData }: UseWebContainerProps): UseWebContainerReturn => {
   const [serverUrl, setServerUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [instance, setInstance] = useState<WebContainer | null>(null);
+  const [bootTimeMs, setBootTimeMs] = useState<number | null>(null); // ✨ NEW
 
   useEffect(() => {
     let mounted = true;
 
     async function initializeWebContainer() {
+      const startTime = performance.now(); // ✨ Start timer
+
       try {
-        const webcontainerInstance = await WebContainer.boot();
+        // Use the singleton promise
+        if (!webContainerPromise) {
+          webContainerPromise = WebContainer.boot();
+        }
+        const webcontainerInstance = await webContainerPromise;
         
         if (!mounted) return;
+
+        const elapsed = Math.round(performance.now() - startTime); // ✨ Calculate boot time
+        console.log(`⚡ WebContainer booted in ${elapsed}ms`);
         
         setInstance(webcontainerInstance);
+        setBootTimeMs(elapsed); // ✨ Store boot time
         setIsLoading(false);
       } catch (err) {
         console.error('Failed to initialize WebContainer:', err);
@@ -45,9 +60,7 @@ export const useWebContainer = ({ templateData }: UseWebContainerProps): UseWebC
 
     return () => {
       mounted = false;
-      if (instance) {
-        instance.teardown();
-      }
+      // Do not teardown the global instance on unmount
     };
   }, []);
 
@@ -74,14 +87,12 @@ export const useWebContainer = ({ templateData }: UseWebContainerProps): UseWebC
     }
   }, [instance]);
 
-  // Added destroy function
   const destroy = useCallback(() => {
-    if (instance) {
-      instance.teardown();
-      setInstance(null);
-      setServerUrl(null);
-    }
-  }, [instance]);
+    // We don't actually teardown the instance because it's a singleton
+    // just reset local state
+    setInstance(null);
+    setServerUrl(null);
+  }, []);
 
-  return { serverUrl, isLoading, error, instance, writeFileSync, destroy };
+  return { serverUrl, isLoading, error, instance, bootTimeMs, writeFileSync, destroy };
 };

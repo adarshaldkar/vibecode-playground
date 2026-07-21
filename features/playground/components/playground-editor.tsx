@@ -15,6 +15,8 @@ interface PlaygroundEditorProps {
   onAcceptSuggestion: (editor: any, monaco: any) => void
   onRejectSuggestion: (editor: any) => void
   onTriggerSuggestion: (type: string, editor: any) => void
+  theme?: string  // ✨ Editor theme
+  onCursorPositionChange?: (position: { line: number; column: number }) => void // ✨ Track cursor pos
 }
 
 export const PlaygroundEditor = ({
@@ -27,6 +29,8 @@ export const PlaygroundEditor = ({
   onAcceptSuggestion,
   onRejectSuggestion,
   onTriggerSuggestion,
+  theme = "vs-dark",  // ✨ Default dark theme
+  onCursorPositionChange, // ✨ Track cursor pos
 }: PlaygroundEditorProps) => {
   const editorRef = useRef<any>(null)
   const monacoRef = useRef<Monaco | null>(null)
@@ -337,6 +341,25 @@ export const PlaygroundEditor = ({
 
     configureMonaco(monaco)
 
+    // ✨ Right-click context menu action to Explain Code
+    editor.addAction({
+      id: "ai-explain-code",
+      label: "Explain with AI",
+      contextMenuGroupId: "navigation",
+      contextMenuOrder: 1.5,
+      run: (ed: any) => {
+        const selection = ed.getSelection()
+        const model = ed.getModel()
+        if (selection && model) {
+          const selectedText = model.getValueInRange(selection)
+          if (selectedText) {
+            const event = new CustomEvent("ai-explain-code", { detail: { code: selectedText } })
+            window.dispatchEvent(event)
+          }
+        }
+      }
+    })
+
     // Keyboard shortcuts
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => {
       console.log("Ctrl+Space pressed, triggering suggestion")
@@ -401,6 +424,14 @@ export const PlaygroundEditor = ({
 
     // Listen for cursor position changes to hide suggestions when moving away
     editor.onDidChangeCursorPosition((e: any) => {
+      // ✨ Report cursor position up to parent
+      if (onCursorPositionChange) {
+        onCursorPositionChange({
+          line: e.position.lineNumber,
+          column: e.position.column
+        })
+      }
+
       if (isAcceptingSuggestionRef.current) return
 
       const newPosition = e.position
@@ -501,6 +532,13 @@ export const PlaygroundEditor = ({
     updateEditorLanguage()
   }, [activeFile])
 
+  // ✨ Apply theme change dynamically
+  useEffect(() => {
+    if (monacoRef.current && editorRef.current) {
+      monacoRef.current.editor.setTheme(theme)
+    }
+  }, [theme])
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -542,6 +580,7 @@ export const PlaygroundEditor = ({
         onChange={(value) => onContentChange(value || "")}
         onMount={handleEditorDidMount}
         language={activeFile ? getEditorLanguage(activeFile.fileExtension || "") : "plaintext"}
+        theme={theme}  // ✨ Apply selected theme
         options={defaultEditorOptions}
       />
     </div>

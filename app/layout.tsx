@@ -29,6 +29,7 @@ export default async function RootLayout({
     <SessionProvider session={session}>
     <html lang="en" suppressHydrationWarning>
       <body
+        suppressHydrationWarning
         className={` ${poppins.className} antialiased`}
       >
         <ThemeProvider

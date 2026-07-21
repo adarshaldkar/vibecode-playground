@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useEffect } from "react";
 import { useState, useCallback } from "react";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
@@ -15,9 +15,18 @@ import {
   Save,
   X,
   Settings,
+  Palette,
+  BookOpen,
+  Zap,
+  Timer,
+  Wrench,
+  Share2,
+  Globe,
+  Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
 
 import {
   DropdownMenu,
@@ -25,6 +34,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 import {
   Tooltip,
@@ -50,6 +60,20 @@ import { TemplateFolder } from "@/features/playground/types";
 import { findFilePath } from "@/features/playground/libs";
 import { ConfirmationDialog } from "@/features/playground/components/dialogs/conformation-dialog";
 
+// ────────────────────────────────────────────────────────────────────────────────
+// EDITOR THEMES
+// ────────────────────────────────────────────────────────────────────────────────
+const EDITOR_THEMES = [
+  { id: "vs-dark",        label: "VS Dark",     color: "#1e1e1e" },
+  { id: "dracula",        label: "Dracula",     color: "#282a36" },
+  { id: "tokyo-night",    label: "Tokyo Night", color: "#1a1b26" },
+  { id: "nord",           label: "Nord",        color: "#2e3440" },
+  { id: "solarized-dark", label: "Solarized",   color: "#002b36" },
+  { id: "monokai",        label: "Monokai",     color: "#272822" },
+] as const;
+
+type EditorThemeId = typeof EDITOR_THEMES[number]["id"];
+
 const MainPlaygroundPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
 
@@ -63,6 +87,28 @@ const MainPlaygroundPage: React.FC = () => {
   });
 
   const [isPreviewVisible, setIsPreviewVisible] = useState(true);
+  const [isGeneratingReadme, setIsGeneratingReadme] = useState(false);
+  const [isFixingError, setIsFixingError] = useState(false);
+  const [terminalError, setTerminalError] = useState<string | null>(null);
+  const [cursorPosition, setCursorPosition] = useState({ line: 1, column: 1 });
+  const [isPublic, setIsPublic] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [showSavedIndicator, setShowSavedIndicator] = useState(false); // ✨ Saved indicator state
+
+  // Load theme from localStorage
+  const [editorTheme, setEditorTheme] = useState<EditorThemeId>(() => {
+    if (typeof window !== "undefined") {
+      return (localStorage.getItem("vibecode-editor-theme") as EditorThemeId) || "vs-dark";
+    }
+    return "vs-dark";
+  });
+
+  const handleThemeChange = useCallback((themeId: EditorThemeId) => {
+    setEditorTheme(themeId);
+    localStorage.setItem("vibecode-editor-theme", themeId);
+    toast.success(`Theme changed to ${EDITOR_THEMES.find(t => t.id === themeId)?.label}`);
+  }, []);
 
   // Custom hooks
   const { playgroundData, templateData, isLoading, error, saveTemplateData } =
@@ -94,6 +140,7 @@ const MainPlaygroundPage: React.FC = () => {
     error: containerError,
     instance,
     writeFileSync,
+    bootTimeMs,
     // @ts-ignore
   } = useWebContainer({ templateData });
 
@@ -251,6 +298,9 @@ const MainPlaygroundPage: React.FC = () => {
         );
         setOpenFiles(updatedOpenFiles);
 
+        setShowSavedIndicator(true);
+        setTimeout(() => setShowSavedIndicator(false), 1500);
+
         toast.success(
           `Saved ${fileToSave.filename}.${fileToSave.fileExtension}`
         );
@@ -288,6 +338,123 @@ const MainPlaygroundPage: React.FC = () => {
       toast.error("Failed to save some files");
     }
   };
+
+  // ── AI: Generate README ────────────────────────────────────────────────────
+  const handleGenerateReadme = useCallback(async () => {
+    if (!templateData) return;
+    setIsGeneratingReadme(true);
+    toast.info("🤖 Generating README with AI...");
+
+    try {
+      // Flatten all files from template tree
+      const flatFiles: { filename: string; fileExtension: string; content: string }[] = [];
+      const flatten = (items: any[]) => {
+        for (const item of items) {
+          if ("folderName" in item) flatten(item.items);
+          else flatFiles.push(item);
+        }
+      };
+      flatten(templateData.items);
+
+      const res = await fetch("/api/generate-readme", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          files: flatFiles.slice(0, 20),
+          projectName: playgroundData?.name || "My Project",
+          template: templateData.folderName,
+        }),
+      });
+
+      if (!res.ok) throw new Error("Failed to generate README");
+      const data = await res.json();
+
+      // Insert README.md as a new file in the explorer
+      const readmeFile: TemplateFile = {
+        // @ts-ignore
+        id: `readme-${Date.now()}`,
+        filename: "README",
+        fileExtension: "md",
+        content: data.readme,
+      };
+      // @ts-ignore
+      await handleAddFile(readmeFile, "", writeFileSync!, instance, saveTemplateData);
+      toast.success("✅ README.md generated and added to your project!");
+    } catch (err: any) {
+      toast.error("Failed to generate README: " + err.message);
+    } finally {
+      setIsGeneratingReadme(false);
+    }
+  }, [templateData, playgroundData, handleAddFile, writeFileSync, instance, saveTemplateData]);
+
+  // ── AI: Fix This Error ────────────────────────────────────────────────────
+  const handleFixError = useCallback(async () => {
+    if (!terminalError || !activeFileId) return;
+    const activeFile = openFiles.find((f) => f.id === activeFileId);
+    if (!activeFile) return;
+
+    setIsFixingError(true);
+    toast.info("🔧 AI is analyzing and fixing the error...");
+
+    try {
+      const res = await fetch("/api/fix-error", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          errorText: terminalError,
+          fileContent: activeFile.content,
+          fileName: `${activeFile.filename}.${activeFile.fileExtension}`,
+          language: activeFile.fileExtension,
+        }),
+      });
+
+      if (!res.ok) throw new Error("Fix request failed");
+      const data = await res.json();
+
+      // Apply the fixed code to the editor
+      updateFileContent(activeFileId, data.fixedCode);
+      toast.success(`✅ Fixed! ${data.explanation}`);
+      setTerminalError(null);
+    } catch (err: any) {
+      toast.error("Could not fix the error: " + err.message);
+    } finally {
+      setIsFixingError(false);
+    }
+  }, [terminalError, activeFileId, openFiles, updateFileContent]);
+
+  // ── Share Playground ───────────────────────────────────────────────────
+  const handleShare = useCallback(async () => {
+    if (!id) return;
+    setIsSharing(true);
+
+    try {
+      const res = await fetch(`/api/share/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPublic: !isPublic }),
+      });
+
+      if (!res.ok) throw new Error("Share request failed");
+      const data = await res.json();
+
+      setIsPublic(data.isPublic);
+      setShareUrl(data.shareUrl);
+
+      if (data.isPublic && data.shareUrl) {
+        await navigator.clipboard.writeText(data.shareUrl);
+        toast.success("🔗 Share link copied to clipboard!", {
+          description: data.shareUrl,
+          duration: 5000,
+        });
+      } else {
+        toast.info("🔒 Playground is now private");
+      }
+    } catch (err: any) {
+      toast.error("Could not toggle sharing: " + err.message);
+    } finally {
+      setIsSharing(false);
+    }
+  }, [id, isPublic]);
 
   // Add event to save file by click ctrl + s
   React.useEffect(() => {
@@ -381,16 +548,49 @@ const MainPlaygroundPage: React.FC = () => {
 
             <div className="flex flex-1 items-center gap-2">
               <div className="flex flex-col flex-1">
-                <h1 className="text-sm font-medium">
-                  {playgroundData?.name || "Code Playground"}
-                </h1>
-                <p className="text-xs text-muted-foreground">
-                  {openFiles.length} file(s) open
-                  {hasUnsavedChanges && " • Unsaved changes"}
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm font-medium">
+                    {playgroundData?.name || "Code Playground"}
+                  </h1>
+                  {/* ✨ Boot Time Badge */}
+                  {bootTimeMs && (
+                    <Badge variant="outline" className="text-xs gap-1 text-green-600 border-green-500">
+                      <Timer className="h-3 w-3" />
+                      {bootTimeMs < 1000 ? `${bootTimeMs}ms` : `${(bootTimeMs / 1000).toFixed(1)}s`}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <span>{openFiles.length} file(s) open</span>
+                  {hasUnsavedChanges && <span>• Unsaved changes</span>}
+                  {showSavedIndicator && (
+                    <span className="text-green-500 font-semibold animate-pulse transition-all duration-300">
+                      • Saved ✓
+                    </span>
+                  )}
                 </p>
               </div>
 
               <div className="flex items-center gap-1">
+                {/* ✨ AI Fix Error Button — appears when error detected */}
+                {terminalError && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={handleFixError}
+                        disabled={isFixingError || !activeFileId}
+                        className="animate-pulse"
+                      >
+                        <Wrench className="h-4 w-4 mr-1" />
+                        {isFixingError ? "Fixing..." : "Fix Error"}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>AI will fix the terminal error in your active file</TooltipContent>
+                  </Tooltip>
+                )}
+
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -416,13 +616,88 @@ const MainPlaygroundPage: React.FC = () => {
                       <Save className="h-4 w-4" /> All
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Save All (Ctrl+Shift+S)</TooltipContent>
+                  <TooltipContent>Save All</TooltipContent>
                 </Tooltip>
+
+                {/* ✨ Generate README Button */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleGenerateReadme}
+                      disabled={isGeneratingReadme}
+                    >
+                      <BookOpen className="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Generate README with AI</TooltipContent>
+                </Tooltip>
+
+                {/* ✨ Share Button */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant={isPublic ? "default" : "outline"}
+                      onClick={handleShare}
+                      disabled={isSharing}
+                      className={isPublic ? "bg-green-600 hover:bg-green-700 text-white" : ""}
+                    >
+                      {isPublic ? (
+                        <Globe className="h-4 w-4" />
+                      ) : (
+                        <Share2 className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {isPublic ? "Public — click to make private" : "Share playground"}
+                  </TooltipContent>
+                </Tooltip>
+
+                {/* ✨ Editor Theme Picker */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button size="sm" variant="outline">
+                          <Palette className="h-4 w-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Editor Theme</TooltipContent>
+                    </Tooltip>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel>Editor Theme</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {EDITOR_THEMES.map((theme) => (
+                      <DropdownMenuItem
+                        key={theme.id}
+                        onClick={() => handleThemeChange(theme.id)}
+                        className="flex items-center gap-2"
+                      >
+                        <div
+                          className="w-4 h-4 rounded border border-border"
+                          style={{ backgroundColor: theme.color }}
+                        />
+                        {theme.label}
+                        {editorTheme === theme.id && (
+                          <span className="ml-auto text-xs text-primary">✓</span>
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
 
                 <ToggleAI
                   isEnabled={aiSuggestions.isEnabled}
                   onToggle={aiSuggestions.toggleEnabled}
                   suggestionLoading={aiSuggestions.isLoading}
+                  activeFileName={activeFile ? `${activeFile.filename}.${activeFile.fileExtension}` : undefined}
+                  activeFileContent={activeFile?.content}
+                  activeFileLanguage={activeFile?.fileExtension}
+                  cursorPosition={cursorPosition}
                 />
 
                 <DropdownMenu>
@@ -525,6 +800,8 @@ const MainPlaygroundPage: React.FC = () => {
                         onTriggerSuggestion={(type, editor) =>
                           aiSuggestions.fetchSuggestion(type, editor)
                         }
+                        theme={editorTheme}
+                        onCursorPositionChange={setCursorPosition}
                       />
                     </ResizablePanel>
 
@@ -540,6 +817,7 @@ const MainPlaygroundPage: React.FC = () => {
                             error={containerError}
                             serverUrl={serverUrl!}
                             forceResetup={false}
+                            onErrorDetected={setTerminalError}
                           />
                         </ResizablePanel>
                       </>

@@ -76,6 +76,10 @@ model Playground {
   Starmark      StarMark[]
   userId        String
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // ✨ Public sharing fields
+  isPublic      Boolean        @default(false)
+  shareToken    String?        @unique  // Random token for share URLs
 }
 
 model StarMark {

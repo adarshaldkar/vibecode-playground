@@ -104,6 +104,7 @@ interface AIChatSidePanelProps {
   activeFileLanguage?: string;
   cursorPosition?: { line: number; column: number };
   theme?: "dark" | "light";
+  initialPrompt?: string | null; // ✨ New prop
 }
 
 const MessageTypeIndicator: React.FC<{
@@ -311,6 +312,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
   activeFileLanguage,
   cursorPosition,
   theme = "dark",
+  initialPrompt, // Destructure initialPrompt
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -323,6 +325,13 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
   const [searchTerm, setSearchTerm] = useState("");
   const [filterType, setFilterType] = useState<string>("all");
   const [showSettings, setShowSettings] = useState(false);
+
+  // ✨ Auto-populate chat input when initialPrompt changes (e.g. Right click -> Explain Code)
+  useEffect(() => {
+    if (initialPrompt && isOpen) {
+      setInput(initialPrompt);
+    }
+  }, [initialPrompt, isOpen]);
   const [autoSave, setAutoSave] = useState(true);
   const [streamResponse, setStreamResponse] = useState(true);
 
